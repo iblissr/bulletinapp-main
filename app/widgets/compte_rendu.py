@@ -23,6 +23,7 @@ from .table_helpers import (
 )
 from ..db import Database
 from ..models import compute_stats, load_subjects
+from ..workspace import get_global_etablissement, get_global_annee_scolaire
 from ..theme import current as theme_current
 
 
@@ -254,8 +255,12 @@ class CompteRenduWidget(QWidget):
             doc = SimpleDocTemplate(path, pagesize=A4,
                                     topMargin=2 * cm, bottomMargin=2 * cm)
             elems = []
+            etab = get_global_etablissement(self.db)
+            annee = get_global_annee_scolaire(self.db)
+            cls = self.db.get_setting("classe", "")
+
             elems.append(Paragraph(
-                f"<b>{self.db.get_setting('etablissement', '')}</b>",
+                f"<b>{etab}</b>",
                 styles["Title"],
             ))
             elems.append(Paragraph(
@@ -263,8 +268,8 @@ class CompteRenduWidget(QWidget):
                 styles["Heading2"],
             ))
             elems.append(Paragraph(
-                f"Classe : {self.db.get_setting('classe', '')} — "
-                f"Année : {self.db.get_setting('annee_scolaire', '')}",
+                f"Classe : {cls} — "
+                f"Année : {annee}",
                 styles["Normal"],
             ))
             elems.append(Spacer(1, 0.5 * cm))

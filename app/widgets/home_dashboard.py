@@ -902,6 +902,7 @@ class HomeDashboardWidget(QWidget):
 
         self._config_panel = ClassConfigPanel(db=self.db)
         self._config_panel.setObjectName("ClassConfigPanel")
+        self._config_panel.classChanged.connect(self._on_class_config_changed)
         self._config_panel.setStyleSheet("""
             #ClassConfigPanel {
                 margin: 16px;
@@ -910,3 +911,7 @@ class HomeDashboardWidget(QWidget):
             }
         """)
         parent_layout.addWidget(self._config_panel)
+
+    def _on_class_config_changed(self) -> None:
+        """Rafraîchit les cartes après une modification dans la configuration."""
+        self.refresh()

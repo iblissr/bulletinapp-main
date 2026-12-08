@@ -21,6 +21,7 @@ from qtpy.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -241,15 +242,19 @@ class StudentsWidget(QWidget):
 
     # ------------------------------------------------------------------
     def _generate(self) -> None:
-        eff = self.db.get_setting("effectif", "0")
-        try:
-            n = int(eff)
-        except ValueError:
-            n = 0
-        if n <= 0:
-            show_toast(self, "Renseignez l'effectif dans l'onglet Configuration.", "warning")
-            return
+        # L'effectif étant désormais dérivé des élèves, on demande
+        # directement le nombre d'élèves à générer.
         existing = {s["num"] for s in self.db.list_students()}
+        n, ok = QInputDialog.getInt(
+            self,
+            "Générer des élèves",
+            "Nombre d'élèves à générer :",
+            max(len(existing), 1),
+            1,
+            500,
+        )
+        if not ok:
+            return
         skipped = len([i for i in range(1, n + 1) if i in existing])
         added = 0
         errors = 0

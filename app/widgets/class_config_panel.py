@@ -20,7 +20,17 @@ from qtpy.QtWidgets import (
 
 from .common import Panel, set_kind, show_toast
 from ..db import Database
-from ..workspace import ClassInfo, discover_classes
+from ..workspace import (
+    ClassInfo,
+    discover_classes,
+    get_global_config,
+    get_global_etablissement,
+    get_global_directeur,
+    get_global_annee_scolaire,
+    set_global_etablissement,
+    set_global_directeur,
+    set_global_annee_scolaire,
+)
 
 
 class ClassConfigPanel(QFrame):
@@ -212,6 +222,8 @@ class ClassConfigPanel(QFrame):
         fields = [
             ("Classe", ""),
             ("Division", ""),
+            ("Établissement", ""),
+            ("Directeur", ""),
             ("Année scolaire", ""),
             ("Professeur principal", ""),
             ("Coefficient par défaut", ""),
@@ -236,6 +248,12 @@ class ClassConfigPanel(QFrame):
         self.ed_classe = QLineEdit()
         el.addWidget(self._make_edit_row("Classe", self.ed_classe))
 
+        self.ed_etablissement = QLineEdit()
+        el.addWidget(self._make_edit_row("Établissement", self.ed_etablissement))
+
+        self.ed_directeur = QLineEdit()
+        el.addWidget(self._make_edit_row("Directeur", self.ed_directeur))
+
         self.ed_annee_scolaire = QLineEdit()
         el.addWidget(self._make_edit_row("Année scolaire", self.ed_annee_scolaire))
 
@@ -246,12 +264,18 @@ class ClassConfigPanel(QFrame):
         el.addWidget(self._make_edit_row("Coefficient par défaut", self.ed_coeff_default))
 
         self.ed_effectif = QLineEdit()
+        self.ed_effectif.setReadOnly(True)
+        self.ed_effectif.setToolTip("Calculé automatiquement à partir des élèves importés")
         el.addWidget(self._make_edit_row("Effectif", self.ed_effectif))
 
         self.ed_filles = QLineEdit()
+        self.ed_filles.setReadOnly(True)
+        self.ed_filles.setToolTip("Calculé automatiquement à partir des élèves importés")
         el.addWidget(self._make_edit_row("Filles", self.ed_filles))
 
         self.ed_garcons = QLineEdit()
+        self.ed_garcons.setReadOnly(True)
+        self.ed_garcons.setToolTip("Calculé automatiquement à partir des élèves importés")
         el.addWidget(self._make_edit_row("Garçons", self.ed_garcons))
 
         body_lay.addWidget(self._view_edit)
@@ -448,6 +472,15 @@ class ClassConfigPanel(QFrame):
 
         settings = self._db.all_settings()
         display = self._active_class.display_name
+        # Établissement / directeur / année : paramètres globaux prioritaires
+        etab_eff = get_global_etablissement(self._db) or settings.get("etablissement", "")
+        directeur_eff = get_global_directeur(self._db) or settings.get("directeur", "")
+        annee_eff = get_global_annee_scolaire(self._db) or settings.get("annee_scolaire", "")
+        # Effectif / filles / garçons : toujours dérivés des élèves réels
+        try:
+            effectif, nb_filles, nb_garcons = self._db.student_counts()
+        except Exception:
+            effectif = nb_filles = nb_garcons = 0
 
         self._current_class_label.setText(
             f"Configuration — {display} ({self._active_class.division})"
@@ -455,21 +488,25 @@ class ClassConfigPanel(QFrame):
 
         self._read_labels["Classe"].setText(display)
         self._read_labels["Division"].setText(self._active_class.division)
-        self._read_labels["Année scolaire"].setText(settings.get("annee_scolaire", ""))
+        self._read_labels["Établissement"].setText(etab_eff)
+        self._read_labels["Directeur"].setText(directeur_eff)
+        self._read_labels["Année scolaire"].setText(annee_eff)
         self._read_labels["Professeur principal"].setText(settings.get("prof_principal", ""))
         self._read_labels["Coefficient par défaut"].setText(settings.get("coeff_default", "1"))
-        self._read_labels["Effectif"].setText(settings.get("effectif", ""))
-        self._read_labels["Filles"].setText(settings.get("nb_filles", ""))
-        self._read_labels["Garçons"].setText(settings.get("nb_garcons", ""))
+        self._read_labels["Effectif"].setText(str(effectif))
+        self._read_labels["Filles"].setText(str(nb_filles))
+        self._read_labels["Garçons"].setText(str(nb_garcons))
 
         setting_classe = settings.get("classe", "")
         self.ed_classe.setText(setting_classe if setting_classe else display)
-        self.ed_annee_scolaire.setText(settings.get("annee_scolaire", ""))
+        self.ed_etablissement.setText(etab_eff)
+        self.ed_directeur.setText(directeur_eff)
+        self.ed_annee_scolaire.setText(annee_eff)
         self.ed_prof_principal.setText(settings.get("prof_principal", ""))
         self.ed_coeff_default.setText(settings.get("coeff_default", "1"))
-        self.ed_effectif.setText(settings.get("effectif", ""))
-        self.ed_filles.setText(settings.get("nb_filles", ""))
-        self.ed_garcons.setText(settings.get("nb_garcons", ""))
+        self.ed_effectif.setText(str(effectif))
+        self.ed_filles.setText(str(nb_filles))
+        self.ed_garcons.setText(str(nb_garcons))
 
         self._refresh_subjects()
 
@@ -658,21 +695,43 @@ class ClassConfigPanel(QFrame):
             return
 
         self._db.set_setting("classe", self.ed_classe.text())
+        self._db.set_setting("etablissement", self.ed_etablissement.text())
+        self._db.set_setting("directeur", self.ed_directeur.text())
         self._db.set_setting("annee_scolaire", self.ed_annee_scolaire.text())
         self._db.set_setting("prof_principal", self.ed_prof_principal.text())
         self._db.set_setting("coeff_default", self.ed_coeff_default.text())
-        self._db.set_setting("effectif", self.ed_effectif.text())
-        self._db.set_setting("nb_filles", self.ed_filles.text())
-        self._db.set_setting("nb_garcons", self.ed_garcons.text())
+        # Effectif / filles / garçons : toujours dérivés des élèves réels
+        try:
+            effectif, nb_filles, nb_garcons = self._db.student_counts()
+        except Exception:
+            effectif = nb_filles = nb_garcons = 0
+        self._db.set_setting("effectif", str(effectif))
+        self._db.set_setting("nb_filles", str(nb_filles))
+        self._db.set_setting("nb_garcons", str(nb_garcons))
+        # Établissement / directeur / année scolaire sont des paramètres
+        # GLOBAUX : mise à jour de la config globale si modifiés (ou si une
+        # valeur globale existe déjà), pour visibilité dans toutes les classes.
+        snap = getattr(self, "_snapshot", {})
+        etab_val = self.ed_etablissement.text().strip()
+        if etab_val != snap.get("Établissement", "") or get_global_config("etablissement_global", ""):
+            set_global_etablissement(etab_val)
+        directeur_val = self.ed_directeur.text().strip()
+        if directeur_val != snap.get("Directeur", "") or get_global_config("directeur_global", ""):
+            set_global_directeur(directeur_val)
+        annee_val = self.ed_annee_scolaire.text().strip()
+        if annee_val != snap.get("Année scolaire", "") or get_global_config("annee_scolaire_global", ""):
+            set_global_annee_scolaire(annee_val)
 
         val_classe = self.ed_classe.text()
         self._read_labels["Classe"].setText(val_classe if val_classe else self._active_class.display_name)
-        self._read_labels["Année scolaire"].setText(self.ed_annee_scolaire.text())
+        self._read_labels["Établissement"].setText(etab_val)
+        self._read_labels["Directeur"].setText(directeur_val)
+        self._read_labels["Année scolaire"].setText(annee_val)
         self._read_labels["Professeur principal"].setText(self.ed_prof_principal.text())
         self._read_labels["Coefficient par défaut"].setText(self.ed_coeff_default.text())
-        self._read_labels["Effectif"].setText(self.ed_effectif.text())
-        self._read_labels["Filles"].setText(self.ed_filles.text())
-        self._read_labels["Garçons"].setText(self.ed_garcons.text())
+        self._read_labels["Effectif"].setText(str(effectif))
+        self._read_labels["Filles"].setText(str(nb_filles))
+        self._read_labels["Garçons"].setText(str(nb_garcons))
 
         display = val_classe if val_classe else self._active_class.display_name
         self._current_class_label.setText(

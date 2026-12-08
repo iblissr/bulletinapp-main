@@ -33,7 +33,14 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from .workspace import discover_class, discover_classes
+from .workspace import (
+    discover_class,
+    discover_classes,
+    get_global_config,
+    get_global_etablissement,
+    get_global_annee_scolaire,
+    set_global_config,
+)
 from . import theme
 from .db import Database, discover_class_by_db_path
 from .screen_utils import get_scale
@@ -315,6 +322,12 @@ class MainWindow(QMainWindow):
             lambda: show_export_settings_dialog(self, self.db)
         )
         m_tools.addAction(act_params)
+
+        act_params_globaux = QAction(
+            qta.icon("fa5s.globe"), "Paramètres globaux…", self
+        )
+        act_params_globaux.triggered.connect(self._action_params_globaux)
+        m_tools.addAction(act_params_globaux)
 
         act_backup = QAction(
             qta.icon("fa5s.database"), "Gestion des sauvegardes…", self
@@ -787,9 +800,9 @@ class MainWindow(QMainWindow):
         except ImportError:
             return 0
 
-        etab = db.get_setting("etablissement", "")
+        etab = get_global_etablissement(db)
         classe = db.get_setting("classe", class_info.display_name)
-        annee = db.get_setting("annee_scolaire", "")
+        annee = get_global_annee_scolaire(db)
         nb_ex = int(db.get_setting("nb_examens", "6") or 6)
 
         header_font = Font(bold=True, color="FFFFFF")
@@ -952,9 +965,9 @@ class MainWindow(QMainWindow):
         header_fill = PatternFill("solid", fgColor="4F46E5")
         title_font = Font(bold=True, size=14)
 
-        etab = db.get_setting("etablissement", "")
+        etab = get_global_etablissement(db)
         classe = db.get_setting("classe", class_info.display_name)
-        annee = db.get_setting("annee_scolaire", "")
+        annee = get_global_annee_scolaire(db)
 
         class_dir = base_dir / class_info.name
         exported = 0
@@ -1384,10 +1397,13 @@ class MainWindow(QMainWindow):
         dlg.accept()
 
     def _about(self) -> None:
+        etab = get_global_config("etablissement_global", "")
+        annee = get_global_config("annee_scolaire_global", "")
+        details = " — ".join(v for v in (etab, annee) if v)
         QMessageBox.about(
             self, "À propos",
             "<b>Bulletin</b> v1.0<br><br>"
-            "Lycée Saint Joseph — 2025-2026",
+            f"{details}",
         )
 
     # ------------------------------------------------------------------
@@ -1554,6 +1570,12 @@ class MainWindow(QMainWindow):
         except Exception:
             log.exception("Failed to close previous DB")
         self.db = new_db
+        # Auto-réparation des paramètres effectif/filles/garçons pour les
+        # bases existantes dont l'effectif ne suit pas encore les élèves.
+        try:
+            self.db.sync_student_counts()
+        except Exception:
+            log.exception("Failed to sync student counts")
         self._rebuild_tabs()
         self.home_dashboard.set_db(self.db)
         self.home_dashboard.refresh()
@@ -1607,3 +1629,86 @@ class MainWindow(QMainWindow):
                     obj.setFocus()
                     obj.selectAll()
                     return
+
+    def _action_params_globaux(self) -> None:
+        """Ouvre la fenêtre de paramètres globaux (établissement, directeur, année scolaire)."""
+        from .workspace import get_global_config, set_global_config
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Paramètres globaux")
+        dlg.setFixedSize(400, 250)
+        layout = QVBoxLayout(dlg)
+
+        # Charger les valeurs globales courantes, avec repli par champ sur
+        # les valeurs de la base actuelle
+        current_etab = get_global_config("etablissement_global", "")
+        current_directeur = get_global_config("directeur_global", "")
+        current_annee = get_global_config("annee_scolaire_global", "")
+
+        db = getattr(self, "db", None)
+        if db is not None:
+            if not current_etab:
+                current_etab = db.get_setting("etablissement", "")
+            if not current_directeur:
+                current_directeur = db.get_setting("directeur", "")
+            if not current_annee:
+                current_annee = db.get_setting("annee_scolaire", "")
+
+        self._ed_etab = QLineEdit(current_etab)
+        self._ed_directeur = QLineEdit(current_directeur)
+        self._ed_annee = QLineEdit(current_annee)
+
+        layout.addWidget(QLabel("Établissement :"))
+        layout.addWidget(self._ed_etab)
+        layout.addWidget(QLabel("Directeur :"))
+        layout.addWidget(self._ed_directeur)
+        layout.addWidget(QLabel("Année scolaire :"))
+        layout.addWidget(self._ed_annee)
+
+        # Boutons
+        btns = QHBoxLayout()
+        btn_save = QPushButton("Enregistrer")
+        btn_cancel = QPushButton("Annuler")
+        btn_save.clicked.connect(lambda: self._save_global_params(dlg))
+        btn_cancel.clicked.connect(dlg.reject)
+        btns.addStretch(1)
+        btns.addWidget(btn_cancel)
+        btns.addWidget(btn_save)
+        layout.addLayout(btns)
+
+        dlg.exec()
+
+    def _save_global_params(self, dlg) -> None:
+        """Enregistre les paramètres globaux."""
+        etab = self._ed_etab.text().strip()
+        directeur = self._ed_directeur.text().strip()
+        annee = self._ed_annee.text().strip()
+
+        set_global_config("etablissement_global", etab)
+        set_global_config("directeur_global", directeur)
+        set_global_config("annee_scolaire_global", annee)
+
+        # Rafraîchir les vues qui affichent ces paramètres pour que la
+        # modification soit immédiatement visible partout.
+        # Les widgets de la vue classe ne sont rafraîchis que lorsque
+        # cette vue est active : après un retour à l'Accueil, ils
+        # référencent encore l'ancienne connexion SQLite (fermée).
+        if getattr(self, "_stack", None) is not None and self._stack.currentIndex() == 1:
+            for attr in ("config", "dashboard"):
+                w = getattr(self, attr, None)
+                if w is not None and hasattr(w, "refresh"):
+                    try:
+                        w.refresh()
+                    except Exception:
+                        log.exception("refresh %s failed", attr)
+        home_dash = getattr(self, "home_dashboard", None)
+        if home_dash is not None:
+            panel = getattr(home_dash, "_config_panel", None)
+            if panel is not None and getattr(panel, "_active_class", None) is not None:
+                try:
+                    panel._load_class_data()
+                except Exception:
+                    log.exception("refresh class config panel failed")
+
+        show_toast(self, "Paramètres globaux enregistrés", "success")
+        dlg.accept()

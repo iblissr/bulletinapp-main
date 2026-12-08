@@ -620,6 +620,50 @@ class Database:
             cur.execute("SELECT * FROM students ORDER BY num")
             return cur.fetchall()
 
+    def student_counts(self) -> tuple[int, int, int]:
+        """Compte réel des élèves : ``(effectif, filles, garçons)``.
+
+        L'effectif suit toujours le nombre d'élèves réellement présents
+        (imports XLSX, synchronisations, ajouts/suppressions). Si aucun
+        genre n'est renseigné, on conserve les valeurs de filles/garçons
+        saisies dans les paramètres.
+        """
+        students = self.list_students()
+        total = len(students)
+        genres = [(s["genre"] or "").strip().upper() for s in students]
+        filles = sum(1 for g in genres if g.startswith("F"))
+        garcons = sum(1 for g in genres if g[:1] in ("M", "H"))
+        if total and not filles and not garcons:
+            try:
+                filles = int(self.get_setting("nb_filles", "0") or 0)
+            except ValueError:
+                filles = 0
+            try:
+                garcons = int(self.get_setting("nb_garcons", "0") or 0)
+            except ValueError:
+                garcons = 0
+        return total, filles, garcons
+
+    def sync_student_counts(self) -> None:
+        """Recalcule effectif / nb_filles / nb_garcons depuis les élèves.
+
+        Appelé après chaque mutation de la table ``students`` afin que
+        ces paramètres restent cohérents avec le contenu réel.
+        """
+        total, filles, garcons = self.student_counts()
+        with self.cursor() as cur:
+            for key, val in (
+                ("effectif", total),
+                ("nb_filles", filles),
+                ("nb_garcons", garcons),
+            ):
+                cur.execute(
+                    "INSERT INTO settings(key,value) VALUES(?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (key, str(val)),
+                )
+        _clear_cache()
+
     def find_duplicate_name(self, nom: str, prenoms: str = "",
                             exclude_id: int | None = None) -> sqlite3.Row | None:
         """Cherche un élève avec le même nom et prénoms (insensible à la casse).
@@ -659,6 +703,7 @@ class Database:
             )
             lastid = cur.lastrowid
         _clear_cache()
+        self.sync_student_counts()
         return lastid
 
     def update_student(self, sid: int, **kwargs) -> None:
@@ -685,12 +730,14 @@ class Database:
         with self.cursor() as cur:
             cur.execute(f"UPDATE students SET {cols} WHERE id=?", vals)
         _clear_cache()
+        self.sync_student_counts()
 
     def delete_student(self, sid: int) -> None:
         with self.cursor() as cur:
             cur.execute("DELETE FROM students WHERE id=?", (sid,))
             cur.execute("DELETE FROM grades WHERE student_id=?", (sid,))
         _clear_cache()
+        self.sync_student_counts()
 
     def generate_students(self, count: int, start: int = 1) -> int:
         """Crée `count` élèves avec Num de start à start+count-1.
@@ -710,6 +757,7 @@ class Database:
                     pass
         if added:
             _clear_cache()
+            self.sync_student_counts()
         return added
 
     def bulk_update_students(self, rows: Iterable[dict]) -> None:
@@ -762,6 +810,7 @@ class Database:
                     r,
                 )
         _clear_cache()
+        self.sync_student_counts()
 
     # ------------------------------------------------------------------
     #  Grades
@@ -848,6 +897,7 @@ class Database:
             cur.execute("DELETE FROM sqlite_sequence WHERE name='subjects'")
         self._init_defaults()
         _clear_cache()
+        self.sync_student_counts()
 
     def close(self) -> None:
         self._conn.close()
@@ -1178,6 +1228,7 @@ class Database:
             src_conn.close()
 
         _clear_cache()
+        self.sync_student_counts()
         return {
             "added_students": added_students,
             "skipped_students": skipped_students,
@@ -1204,6 +1255,7 @@ class Database:
             cur.execute("DELETE FROM sqlite_sequence WHERE name='subjects'")
         self._init_defaults()
         _clear_cache()
+        self.sync_student_counts()
 
 
 # ---------------------------------------------------------------------------

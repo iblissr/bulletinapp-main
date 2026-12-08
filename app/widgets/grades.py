@@ -155,6 +155,7 @@ from .common import Panel, ProgressOverlay, TopContainer, set_kind, show_toast
 from .table_helpers import COLOR_SUBJECT_MJ, COLOR_SUBJECT_COMPO, color_for_average, label_for_exam  # type: ignore[attr-defined]
 from ..db import Database, discover_class_by_db_path
 from ..models import Subject, load_students, load_subjects
+from ..workspace import get_global_etablissement, get_global_annee_scolaire
 
 
 COL_N = 0
@@ -495,12 +496,12 @@ class SubjectGradesWidget(QWidget):
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Sheet1"
-            ws["B2"] = self.db.get_setting("etablissement", "")
+            ws["B2"] = get_global_etablissement(self.db)
             ws["E2"] = self.subject.name
             ws["B3"] = self.db.get_setting("classe", "")
             ws["C3"] = "Coeff"
             ws["F3"] = "Prof"
-            ws["B4"] = f"Année scolaire : {self.db.get_setting('annee_scolaire', '')}"
+            ws["B4"] = f"Année scolaire : {get_global_annee_scolaire(self.db)}"
             ws["C4"] = self.subject.coeff
             headers = ["Num", "Nom et Prénoms"]
             for n in range(1, self.nb_exams + 1):

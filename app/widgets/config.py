@@ -32,6 +32,15 @@ from qtpy.QtWidgets import (
 from .common import Panel, TopContainer, set_kind, show_toast
 from .table_helpers import wrap_layout as _wrap
 from ..db import Database
+from ..workspace import (
+    get_global_config,
+    get_global_etablissement,
+    get_global_directeur,
+    get_global_annee_scolaire,
+    set_global_etablissement,
+    set_global_directeur,
+    set_global_annee_scolaire,
+)
 
 
 class ConfigWidget(QWidget):
@@ -154,6 +163,12 @@ class ConfigWidget(QWidget):
         self.sb_filles.setRange(0, 500)
         self.sb_garcons = QSpinBox()
         self.sb_garcons.setRange(0, 500)
+        # Effectif / filles / garçons : calculés automatiquement à partir
+        # des élèves réellement importés — non éditables.
+        for _sb in (self.sb_effectif, self.sb_filles, self.sb_garcons):
+            _sb.setReadOnly(True)
+            _sb.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+            _sb.setToolTip("Calculé automatiquement à partir des élèves importés")
         self.sb_nb_matieres = QSpinBox()
         self.sb_nb_matieres.setRange(0, 20)
         self.sb_nb_matieres.setReadOnly(True)
@@ -431,33 +446,46 @@ class ConfigWidget(QWidget):
             s = self.db.all_settings()
         except Exception:
             s = {}
+        # Valeurs effectives : paramètres globaux prioritaires, sinon base classe
+        etab_eff = get_global_etablissement(self.db) or s.get("etablissement", "")
+        directeur_eff = get_global_directeur(self.db) or s.get("directeur", "")
+        annee_eff = get_global_annee_scolaire(self.db) or s.get("annee_scolaire", "")
+        # Effectif / filles / garçons : dérivés des élèves réellement importés
+        try:
+            effectif, nb_filles, nb_garcons = self.db.student_counts()
+        except Exception:
+            effectif = nb_filles = nb_garcons = 0
         # Champs
-        self.ed_etablissement.setText(s.get("etablissement", ""))
-        self.ed_directeur.setText(s.get("directeur", ""))
-        self.ed_annee.setText(s.get("annee_scolaire", ""))
+        self.ed_etablissement.setText(etab_eff)
+        self.ed_directeur.setText(directeur_eff)
+        self.ed_annee.setText(annee_eff)
         self.ed_classe.setText(s.get("classe", ""))
         self.ed_logo.setText(s.get("logo_path", ""))
         self.ed_prof_principal.setText(s.get("prof_principal", ""))
         self.sb_nb_examens.setValue(int(s.get("nb_examens", 6) or 6))
-        self.sb_effectif.setValue(int(s.get("effectif", 0) or 0))
-        self.sb_filles.setValue(int(s.get("nb_filles", 0) or 0))
-        self.sb_garcons.setValue(int(s.get("nb_garcons", 0) or 0))
+        self.sb_effectif.setValue(effectif)
+        self.sb_filles.setValue(nb_filles)
+        self.sb_garcons.setValue(nb_garcons)
         self.dsb_nb_min.setValue(float(s.get("nb_min_examens", 1) or 1))
         # Labels lecture
-        self._lbl_etablissement.setText(s.get("etablissement", "") or "—")
-        self._lbl_directeur.setText(s.get("directeur", "") or "—")
-        self._lbl_annee.setText(s.get("annee_scolaire", "") or "—")
+        self._lbl_etablissement.setText(etab_eff or "—")
+        self._lbl_directeur.setText(directeur_eff or "—")
+        self._lbl_annee.setText(annee_eff or "—")
         self._lbl_classe.setText(s.get("classe", "") or "—")
         self._lbl_prof_principal.setText(s.get("prof_principal", "") or "—")
         self._lbl_nb_examens.setText(str(int(s.get("nb_examens", 6) or 6)))
-        self._lbl_effectif.setText(str(int(s.get("effectif", 0) or 0)))
-        self._lbl_filles.setText(str(int(s.get("nb_filles", 0) or 0)))
-        self._lbl_garcons.setText(str(int(s.get("nb_garcons", 0) or 0)))
+        self._lbl_effectif.setText(str(effectif))
+        self._lbl_filles.setText(str(nb_filles))
+        self._lbl_garcons.setText(str(nb_garcons))
         self._lbl_nb_min.setText(str(int(float(s.get("nb_min_examens", 1) or 1))))
 
         # Matières
+        try:
+            subjects = self.db.list_subjects()
+        except Exception:
+            subjects = []
         self.table.setRowCount(0)
-        for sub in self.db.list_subjects():
+        for sub in subjects:
             r = self.table.rowCount()
             self.table.insertRow(r)
             it_name = QTableWidgetItem(sub["name"])
@@ -474,7 +502,7 @@ class ConfigWidget(QWidget):
             self.table.setCellWidget(r, 3, del_btn)
         self._update_count()
         # Label "Matières (auto)"
-        self._lbl_nb_matieres.setText(str(len(self.db.list_subjects())))
+        self._lbl_nb_matieres.setText(str(len(subjects)))
         # Logo : afficher juste le nom de fichier
         logo = s.get("logo_path", "") or ""
         if logo:
@@ -489,23 +517,14 @@ class ConfigWidget(QWidget):
     # ------------------------------------------------------------------
     def _save_settings(self) -> None:
         self._clear_field_errors()
-        # Bulletin premium : validation des champs critiques
-        effectif = self.sb_effectif.value()
-        nb_filles = self.sb_filles.value()
-        nb_garcons = self.sb_garcons.value()
-        if nb_filles + nb_garcons > effectif:
-            for field in (self.sb_effectif, self.sb_filles, self.sb_garcons):
-                self._highlight_field_error(field)
-            show_toast(
-                self,
-                f"Somme filles ({nb_filles}) + garçons ({nb_garcons}) > "
-                f"effectif ({effectif}).",
-                kind="warning",
-            )
-            return
-        if effectif < 0 or nb_filles < 0 or nb_garcons < 0:
-            show_toast(self, "Valeurs négatives interdites.", kind="warning")
-            return
+        # Effectif / filles / garçons : toujours dérivés des élèves réels
+        # (imports XLSX, synchronisations, ajouts/suppressions).
+        try:
+            effectif, nb_filles, nb_garcons = self.db.student_counts()
+        except Exception:
+            effectif = self.sb_effectif.value()
+            nb_filles = self.sb_filles.value()
+            nb_garcons = self.sb_garcons.value()
         s = {
             "etablissement": self.ed_etablissement.text().strip(),
             "directeur": self.ed_directeur.text().strip(),
@@ -521,6 +540,20 @@ class ConfigWidget(QWidget):
         }
         for k, v in s.items():
             self.db.set_setting(k, v)
+        # Établissement / directeur / année scolaire sont des paramètres
+        # GLOBAUX : on les enregistre dans la config globale si l'utilisateur
+        # les a modifiés (ou si une valeur globale existe déjà), pour que
+        # les modifications soient visibles partout (toutes les classes).
+        snap = getattr(self, "_snapshot", {})
+        if (s["etablissement"] != snap.get("etablissement", "")
+                or get_global_config("etablissement_global", "")):
+            set_global_etablissement(s["etablissement"])
+        if (s["directeur"] != snap.get("directeur", "")
+                or get_global_config("directeur_global", "")):
+            set_global_directeur(s["directeur"])
+        if (s["annee_scolaire"] != snap.get("annee_scolaire", "")
+                or get_global_config("annee_scolaire_global", "")):
+            set_global_annee_scolaire(s["annee_scolaire"])
         self.changed.emit()
 
     def _save(self) -> None:

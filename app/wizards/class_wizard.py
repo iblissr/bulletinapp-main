@@ -56,7 +56,7 @@ from qtpy.QtWidgets import (
 )
 
 from .. import db as db_module
-from ..workspace import find_bulletin_root
+from ..workspace import find_bulletin_root, get_global_config
 from ..screen_utils import get_scale
 from ..widgets.common import set_kind
 from .subjects_catalog import (
@@ -336,6 +336,16 @@ class _ClassDetailsPage(QWizardPage):
         v.addStretch()
 
     def initializePage(self) -> None:
+        # Préremplir les paramètres généraux avec les valeurs globales
+        # (si définies) pour éviter de ressaisir établissement / année.
+        if not self.ed_etablissement.text().strip():
+            self.ed_etablissement.setText(
+                get_global_config("etablissement_global", "")
+            )
+        if not self.ed_annee.text().strip():
+            self.ed_annee.setText(
+                get_global_config("annee_scolaire_global", "")
+            )
         # Reconstruction forcée à chaque visite pour refléter les
         # changements du nombre de sous-classes (aller-retour page 3)
         for w in self._widgets:
@@ -779,7 +789,10 @@ def create_workspaces_from_draft(draft: ClassDraft) -> list[str]:
         # Crée la base et seed les matières
         d = db_module.Database(str(db_path))
         d.set_setting("etablissement", draft.etablissement)
-        d.set_setting("directeur", "Directeur")
+        d.set_setting(
+            "directeur",
+            get_global_config("directeur_global", "") or "Directeur",
+        )
         d.set_setting("annee_scolaire", draft.annee_scolaire)
         d.set_setting("classe", c["display_name"])
         d.set_setting("nb_examens", "6")

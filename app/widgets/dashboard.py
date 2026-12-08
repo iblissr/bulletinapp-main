@@ -27,6 +27,7 @@ from qtpy.QtWidgets import (
 from .common import Panel, StatCard, TopContainer, set_kind
 from .table_helpers import wrap_layout as _wrap
 from ..db import Database
+from ..workspace import get_global_etablissement, get_global_annee_scolaire
 
 
 log = logging.getLogger(__name__)
@@ -160,16 +161,13 @@ class DashboardWidget(QWidget):
             except Exception:  # noqa: BLE001
                 return default
 
+        # Utiliser les valeurs globales si définies, sinon valeurs par classe
+        etab_global = get_global_etablissement(self.db)
+        annee_global = get_global_annee_scolaire(self.db)
         classe = _s("classe", "—")
-        etab = _s("etablissement", "—")
-        annee = _s("annee_scolaire", "—")
+        etab = etab_global if etab_global else _s("etablissement", "—")
+        annee = annee_global if annee_global else _s("annee_scolaire", "—")
         prof = _s("prof_principal", "—")
-        try:
-            effectif = int(_s("effectif", "0") or 0)
-            nb_filles = int(_s("nb_filles", "0") or 0)
-            nb_garcons = int(_s("nb_garcons", "0") or 0)
-        except ValueError:
-            effectif = nb_filles = nb_garcons = 0
 
         try:
             students = self.db.list_students()
@@ -179,6 +177,13 @@ class DashboardWidget(QWidget):
             subjects = self.db.list_subjects()
         except Exception:  # noqa: BLE001
             subjects = []
+
+        # Effectif / filles / garçons : toujours dérivés des élèves réels
+        try:
+            effectif, nb_filles, nb_garcons = self.db.student_counts()
+        except Exception:  # noqa: BLE001
+            effectif = len(students)
+            nb_filles = nb_garcons = 0
 
         # StatCards
         self._card_class.set_value(classe)

@@ -28,6 +28,7 @@ from .table_helpers import (
 from qtpy.QtGui import QColor as _QColor
 from ..db import Database
 from ..models import compute_totalisation
+from ..workspace import get_global_etablissement, get_global_annee_scolaire
 
 
 class TotalisationWidget(QWidget):
@@ -100,11 +101,11 @@ class TotalisationWidget(QWidget):
         col_classe = max(0, cols - 4)
 
         # En-tête
-        self.table.setItem(0, 0, _hdr(self.db.get_setting("etablissement", "")))
+        self.table.setItem(0, 0, _hdr(get_global_etablissement(self.db)))
         self.table.setSpan(0, 0, 1, min(4, cols))
         # Ligne "section / division" : reprend l'année scolaire + la classe
         section_line = (
-            f"{self.db.get_setting('annee_scolaire', '')}  —  "
+            f"{get_global_annee_scolaire(self.db)}  —  "
             f"{self.db.get_setting('classe', '')}"
         )
         self.table.setItem(1, 0, _hdr(section_line, size=14))
@@ -112,7 +113,7 @@ class TotalisationWidget(QWidget):
         self.table.setItem(2, 0, _hdr("RELEVE DE NOTES", size=20))
         self.table.setSpan(2, 0, 1, min(4, cols))
         self.table.setItem(3, col_annee, _hdr(
-            f"ANNÉE SCOLAIRE : {self.db.get_setting('annee_scolaire', '')}", size=14
+            f"ANNÉE SCOLAIRE : {get_global_annee_scolaire(self.db)}", size=14
         ))
         self.table.setSpan(3, col_annee, 1, min(8, cols - col_annee))
         self.table.setItem(3, 0, _hdr(""))  # padding

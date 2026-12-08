@@ -616,6 +616,45 @@ def set_global_config(key: str, value: str) -> None:
         pass
 
 
+def get_global_etablissement(db) -> str:
+    """Retourne l'établissement : valeur globale si définie, sinon valeur par classe."""
+    global_val = get_global_config("etablissement_global", "")
+    if global_val:
+        return global_val
+    return db.get_setting("etablissement", "")
+
+
+def get_global_directeur(db) -> str:
+    """Retourne le directeur : valeur globale si définie, sinon valeur par classe."""
+    global_val = get_global_config("directeur_global", "")
+    if global_val:
+        return global_val
+    return db.get_setting("directeur", "")
+
+
+def get_global_annee_scolaire(db) -> str:
+    """Retourne l'année scolaire : valeur globale si définie, sinon valeur par classe."""
+    global_val = get_global_config("annee_scolaire_global", "")
+    if global_val:
+        return global_val
+    return db.get_setting("annee_scolaire", "")
+
+
+def set_global_etablissement(value: str) -> None:
+    """ Définit l'établissement au niveau global."""
+    set_global_config("etablissement_global", value)
+
+
+def set_global_directeur(value: str) -> None:
+    """ Définit le directeur au niveau global."""
+    set_global_config("directeur_global", value)
+
+
+def set_global_annee_scolaire(value: str) -> None:
+    """ Définit l'année scolaire au niveau global."""
+    set_global_config("annee_scolaire_global", value)
+
+
 # ---------------------------------------------------------------------------
 # Bulletin premium : normalisation / inférence de classe depuis un sheet
 # ---------------------------------------------------------------------------
